@@ -1,0 +1,2 @@
+INFO:     127.0.0.1:59701 - "POST /rules HTTP/1.1" 500 Internal Server Error
+INFO:     127.0.0.1:63176 - "POST /rules HTTP/1.1" 500 Internal Server Error

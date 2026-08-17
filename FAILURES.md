@@ -1,0 +1,9 @@
+# FAILURES
+
+Here are the ways the system can still lose a DM, send a duplicate, or report a wrong number:
+
+- **Database Concurrency Limits**: We are using SQLite. Under extremely high load (e.g. 500 events arriving simultaneously), multiple workers or requests might lock the database. Webhook endpoints will throw an unhandled 500 on `db.commit()` if locked for too long, dropping the event entirely.
+- **Webhook Race Conditions**: If two duplicate events (same `event_id`) arrive at the exact same millisecond, the application reads both as non-existent, but the second one to commit will trigger a SQLite `IntegrityError` (because `event_id` is the primary key). This will result in a 500 response, which drops the second request ungracefully rather than silently acknowledging it.
+- **Network Timeouts on Delivery**: If the call to `POST /v1/dm/send` times out or fails halfway, the application counts it as failed locally and queues it for a retry. If the mock API actually processed it, our next retry will send a duplicate (unless the idempotency key successfully prevents it, but if we crashed before saving the retry count, we might generate a different idempotency key).
+- **Process Restarts During Delivery**: If the application restarts right after getting a `202 Accepted` from the API but before executing `db.commit()`, the `DM` remains in `queued` state. The next background worker loop will retry sending it, resulting in a duplicate send to the mock API (though it uses the same idempotency key, so it might be safe if the key is deterministic).
+- **In-Memory Rate Limit Tracking**: The system currently does not synchronize rate limits across multiple background workers. If we run multiple instances of the background worker, they could collectively breach the 10 requests / 60s limit because each only tracks its own 429 backoff times.
